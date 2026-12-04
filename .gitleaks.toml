@@ -4,3 +4,4 @@ useDefault = true
 [allowlist]
 description = "Global allowlist"
 paths = ['''target/''', '''Cargo\.lock$''']
+regexes = ['''^AIzaSyTest123$''']
