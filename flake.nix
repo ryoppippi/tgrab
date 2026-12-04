@@ -1,6 +1,13 @@
 {
   description = "tgrab";
 
+  nixConfig = {
+    extra-substituters = [ "https://ryoppippi.cachix.org" ];
+    extra-trusted-public-keys = [
+      "ryoppippi.cachix.org-1:b2LbtWNvJeL/qb1B6TYOMK+apaCps4SCbzlPRfSQIms="
+    ];
+  };
+
   inputs = {
     nixpkgs.url = "github:nixos/nixpkgs/nixos-unstable";
     flake-parts.url = "github:hercules-ci/flake-parts";
@@ -9,10 +16,8 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
     crane.url = "github:ipetkov/crane";
-    git-hooks = {
-      url = "github:cachix/git-hooks.nix";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
+    # NOTE(2026-12-04): Keep repo-hooks on its own nixpkgs. Its hk then matches the build on ryoppippi.cachix.org instead of compiling locally.
+    repo-hooks.url = "github:x-ryoppippi/repo-hooks.nix";
     treefmt-nix = {
       url = "github:numtide/treefmt-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -24,7 +29,7 @@
     flake-parts.lib.mkFlake { inherit inputs; } {
       imports = [
         inputs.treefmt-nix.flakeModule
-        inputs.git-hooks.flakeModule
+        inputs.repo-hooks.flakeModules.default
       ];
 
       systems = import ./systems.nix;
@@ -32,6 +37,7 @@
       perSystem =
         {
           config,
+          lib,
           pkgs,
           system,
           ...
@@ -70,20 +76,18 @@
             default = config.packages.tgrab;
           };
 
-          pre-commit.settings = {
-            src = ./.;
-            package = pkgs.prek;
-            hooks = {
+          repo-hooks.settings.hooks.pre-commit = {
+            fix = true;
+            stash = "git";
+            steps = {
               treefmt = {
-                enable = true;
-                package = config.treefmt.build.wrapper;
+                glob = "**/*";
+                check = "${lib.getExe config.treefmt.build.wrapper} --fail-on-change --no-cache {{files}}";
+                fix = "${lib.getExe config.treefmt.build.wrapper} {{files}}";
               };
               gitleaks = {
-                enable = true;
-                name = "gitleaks";
-                entry = "${pkgs.gitleaks}/bin/gitleaks protect --staged --config .gitleaks.toml";
-                language = "system";
-                pass_filenames = false;
+                depends = [ "treefmt" ];
+                check = "${lib.getExe pkgs.gitleaks} protect --staged --config .gitleaks.toml";
               };
             };
           };
@@ -111,10 +115,11 @@
           };
 
           devShells.default = pkgs.mkShell {
-            inherit (config.pre-commit) shellHook;
+            inherit (config.repo-hooks) shellHook;
             nativeBuildInputs = [
               toolchain
               config.treefmt.build.wrapper
+              config.repo-hooks.runner
             ];
           };
         };
